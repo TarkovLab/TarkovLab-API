@@ -13,6 +13,7 @@ const DATA_ORIGIN = 'https://data.tarkovlab.org';
 // ---------------------
 let cachedAchievements = null;
 let cachedAchievementsGlobal = null;
+let cachedMaps = null;
 
 function parseAchievements(raw) {
   const parsed = JSON.parse(raw);
@@ -41,12 +42,30 @@ async function loadAchievements() {
   }
 }
 
+async function loadMaps() {
+  if (cachedMaps) return cachedMaps;
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/api/maps`);
+    cachedMaps = JSON.parse(raw);
+    return cachedMaps;
+  } catch {
+    cachedMaps = { maps: [], attribution: '' };
+    return cachedMaps;
+  }
+}
+
 async function refreshData() {
   try {
     const raw = await fetchJson(`${DATA_ORIGIN}/achievements.json`);
     cachedAchievements = parseAchievements(raw);
   } catch (err) {
     console.error(`[${new Date().toISOString()}] Failed to refresh data:`, err.message);
+  }
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/api/maps`);
+    cachedMaps = JSON.parse(raw);
+  } catch (err) {
+    console.error(`[${new Date().toISOString()}] Failed to refresh maps:`, err.message);
   }
 }
 
@@ -73,6 +92,15 @@ const typeDefs = `#graphql
     PvPOnly: Boolean
   }
 
+  type Map {
+    name: String!
+    file: String!
+    url: String!
+    credit: String!
+    license: String!
+    licenseUrl: String!
+  }
+
   type AchievementsMeta {
     wikilink: String
     antifandomLink: String
@@ -90,6 +118,9 @@ const typeDefs = `#graphql
 
     """Get achievements metadata (wikilinks, etc.)"""
     achievementsMeta: AchievementsMeta
+
+    """Get all maps"""
+    maps: [Map!]!
   }
 `;
 
@@ -113,6 +144,10 @@ const resolvers = {
     achievementsMeta: async () => {
       await loadAchievements();
       return cachedAchievementsGlobal || null;
+    },
+    maps: async () => {
+      const data = await loadMaps();
+      return data.maps || [];
     },
   },
 };
