@@ -315,6 +315,14 @@ const typeDefs = `#graphql
     locations: [QuestLocation!]!
   }
 
+  type QuestNeededItem {
+    item: BarterItem!
+    count: Float!
+    objectiveId: String
+    objectiveType: String
+    objectiveDescription: String
+  }
+
   type Quest {
     id: String!
     gameId: String
@@ -330,6 +338,7 @@ const typeDefs = `#graphql
     antifandomLink: String
     imageLink: String
     objectives: [QuestObjective!]!
+    neededItems: [QuestNeededItem!]!
   }
 
   type ItemOffer {
@@ -600,6 +609,35 @@ const resolvers = {
     hideoutStation: async (_, { id }) => {
       const stations = await loadHideout();
       return stations.find((s) => s.id === id) || null;
+    },
+  },
+  Quest: {
+    neededItems: async (quest) => {
+      const items = await loadItems();
+      const result = [];
+      for (const item of items) {
+        const entries = (item.neededFor && item.neededFor.quests) || [];
+        for (const entry of entries) {
+          if (entry.quest !== quest.id) continue;
+          const desc = String(entry.objectiveDescription || '');
+          if (entry.objectiveType === 'sellItem') continue;
+          if (/\bany\b/i.test(desc)) continue;
+          result.push({
+            item: {
+              id: item.id,
+              name: item.name,
+              shortName: item.shortName,
+              imageLink: item.imageLink,
+              fallbackIconLink: item.fallbackIconLink,
+            },
+            count: entry.count,
+            objectiveId: entry.objectiveId,
+            objectiveType: entry.objectiveType,
+            objectiveDescription: entry.objectiveDescription,
+          });
+        }
+      }
+      return result;
     },
   },
 };
