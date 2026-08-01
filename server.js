@@ -6,7 +6,7 @@ const http = require('http');
 const path = require('path');
 const { tarkovLandingPagePlugin } = require('./tarkovLandingPage');
 
-const DATA_ORIGIN = 'https://data.tarkovlab.org';
+const DATA_ORIGIN = process.env.DATA_ORIGIN || 'https://data.tarkovlab.org';
 
 // ---------------------
 // Data loading (fetched from data.tarkovlab.org, cached in memory)
@@ -14,6 +14,11 @@ const DATA_ORIGIN = 'https://data.tarkovlab.org';
 let cachedAchievements = null;
 let cachedAchievementsGlobal = null;
 let cachedMaps = null;
+let cachedQuests = null;
+let cachedItems = null;
+let cachedTraders = null;
+let cachedHideout = null;
+const cachedMapData = new Map(); // map name -> { data, ts }
 
 function parseAchievements(raw) {
   const parsed = JSON.parse(raw);
@@ -54,6 +59,75 @@ async function loadMaps() {
   }
 }
 
+async function loadQuests() {
+  if (cachedQuests) return cachedQuests;
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/quests.json`);
+    const parsed = JSON.parse(raw);
+    cachedQuests = Array.isArray(parsed) ? parsed : parsed.quests || [];
+    return cachedQuests;
+  } catch {
+    cachedQuests = [];
+    return [];
+  }
+}
+
+async function loadItems() {
+  if (cachedItems) return cachedItems;
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/items.json`);
+    const parsed = JSON.parse(raw);
+    cachedItems = Array.isArray(parsed) ? parsed : parsed.items || [];
+    return cachedItems;
+  } catch {
+    cachedItems = [];
+    return [];
+  }
+}
+
+async function loadTraders() {
+  if (cachedTraders) return cachedTraders;
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/traders.json`);
+    const parsed = JSON.parse(raw);
+    cachedTraders = Array.isArray(parsed) ? parsed : parsed.traders || [];
+    return cachedTraders;
+  } catch {
+    cachedTraders = [];
+    return [];
+  }
+}
+
+async function loadHideout() {
+  if (cachedHideout) return cachedHideout;
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/hideout.json`);
+    const parsed = JSON.parse(raw);
+    cachedHideout = Array.isArray(parsed) ? parsed : parsed.stations || [];
+    return cachedHideout;
+  } catch {
+    cachedHideout = [];
+    return [];
+  }
+}
+
+const MAP_DATA_TTL = 5 * 60 * 1000;
+
+async function loadMapData(name) {
+  const cached = cachedMapData.get(name);
+  if (cached && Date.now() - cached.ts < MAP_DATA_TTL) return cached.data;
+  try {
+    const slug = name.toLowerCase();
+    const raw = await fetchJson(`${DATA_ORIGIN}/${slug}.json`);
+    const data = JSON.parse(raw);
+    cachedMapData.set(name, { data, ts: Date.now() });
+    return data;
+  } catch {
+    const cached = cachedMapData.get(name);
+    return cached ? cached.data : null;
+  }
+}
+
 async function refreshData() {
   try {
     const raw = await fetchJson(`${DATA_ORIGIN}/achievements.json`);
@@ -66,6 +140,37 @@ async function refreshData() {
     cachedMaps = JSON.parse(raw);
   } catch (err) {
     console.error(`[${new Date().toISOString()}] Failed to refresh maps:`, err.message);
+  }
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/quests.json`);
+    const parsed = JSON.parse(raw);
+    cachedQuests = Array.isArray(parsed) ? parsed : parsed.quests || [];
+  } catch (err) {
+    console.error(`[${new Date().toISOString()}] Failed to refresh quests:`, err.message);
+  }
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/items.json`);
+    const parsed = JSON.parse(raw);
+    cachedItems = Array.isArray(parsed) ? parsed : parsed.items || [];
+  } catch (err) {
+    console.error(`[${new Date().toISOString()}] Failed to refresh items:`, err.message);
+  }
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/traders.json`);
+    const parsed = JSON.parse(raw);
+    cachedTraders = Array.isArray(parsed) ? parsed : parsed.traders || [];
+  } catch (err) {
+    console.error(`[${new Date().toISOString()}] Failed to refresh traders:`, err.message);
+  }
+  try {
+    const raw = await fetchJson(`${DATA_ORIGIN}/hideout.json`);
+    const parsed = JSON.parse(raw);
+    cachedHideout = Array.isArray(parsed) ? parsed : parsed.stations || [];
+  } catch (err) {
+    console.error(`[${new Date().toISOString()}] Failed to refresh hideout:`, err.message);
+  }
+  for (const [name, entry] of cachedMapData) {
+    if (Date.now() - entry.ts >= MAP_DATA_TTL) cachedMapData.delete(name);
   }
 }
 
@@ -101,9 +206,279 @@ const typeDefs = `#graphql
     licenseUrl: String!
   }
 
+  type WorldPoint {
+    x: Float!
+    y: Float!
+    z: Float!
+  }
+
+  type MapObjective {
+    quest: String!
+    questId: String
+    questSlug: String
+    objectiveId: String
+    type: String
+    description: String
+    zoneId: String
+    x: Float
+    y: Float
+    xPct: Float
+    yPct: Float
+    world: WorldPoint
+    level: String
+    outline: [[Float!]]
+  }
+
+  type MapExtract {
+    name: String!
+    faction: String
+    x: Float
+    y: Float
+    xPct: Float
+    yPct: Float
+    world: WorldPoint
+    outline: [[Float!]]
+  }
+
+  type MapZone {
+    zoneId: String!
+    x: Float
+    y: Float
+    xPct: Float
+    yPct: Float
+    world: WorldPoint
+    outline: [[Float!]]
+  }
+
+  type MapInteractable {
+    id: String!
+    label: String
+    kind: String
+    trigger: String
+    x: Float
+    y: Float
+    xPct: Float
+    yPct: Float
+    world: WorldPoint
+  }
+
+  type MapLight {
+    name: String
+    type: String
+    on: Boolean
+    x: Float
+    y: Float
+    xPct: Float
+    yPct: Float
+    world: WorldPoint
+    color: [Float!]
+    intensity: Float
+    range: Float
+  }
+
+  type MapData {
+    map: String!
+    name: String!
+    svg: String!
+    viewBox: [Float!]!
+    levels: [String!]!
+    objectiveCount: Int!
+    objectives: [MapObjective!]!
+    extracts: [MapExtract!]!
+    zones: [MapZone!]!
+    interactables: [MapInteractable!]!
+    lights: [MapLight!]!
+  }
+
   type AchievementsMeta {
     wikilink: String
     antifandomLink: String
+  }
+
+  type QuestLocation {
+    map: String
+    zoneId: String
+    x: Float
+    y: Float
+    xPct: Float
+    yPct: Float
+    world: WorldPoint
+    level: String
+    outline: [[Float!]]
+  }
+
+  type QuestObjective {
+    id: String
+    type: String
+    description: String
+    optional: Boolean!
+    locations: [QuestLocation!]!
+  }
+
+  type Quest {
+    id: String!
+    gameId: String
+    name: String
+    normalizedName: String
+    trader: String
+    map: String
+    minPlayerLevel: Int
+    kappa: Boolean!
+    lightkeeper: Boolean!
+    experience: Int
+    wiki: String
+    antifandomLink: String
+    imageLink: String
+    objectives: [QuestObjective!]!
+  }
+
+  type ItemOffer {
+    trader: String
+    price: Int
+    minTraderLevel: Int
+    taskUnlock: String
+  }
+
+  type NeededForQuest {
+    quest: String
+    questName: String
+    objectiveId: String
+    objectiveType: String
+    objectiveDescription: String
+    count: Float
+  }
+
+  type NeededForBarter {
+    barter: String
+    trader: String
+    traderName: String
+    minTraderLevel: Int
+    count: Float
+  }
+
+  type NeededForCraft {
+    craft: String
+    station: String
+    level: Int
+    duration: Int
+    count: Float
+  }
+
+  type ItemNeeds {
+    quests: [NeededForQuest!]!
+    barters: [NeededForBarter!]!
+    crafts: [NeededForCraft!]!
+  }
+
+  type Item {
+    id: String!
+    gameId: String
+    name: String
+    shortName: String
+    types: [String!]!
+    weight: Float
+    width: Int
+    height: Int
+    basePrice: Int
+    wikiLink: String
+    antifandomLink: String
+    imageLink: String
+    fallbackIconLink: String
+    gridImageLink: String
+    image512pxLink: String
+    sellToTrader: [ItemOffer!]!
+    buyFromTrader: [ItemOffer!]!
+    neededFor: ItemNeeds!
+  }
+
+  type ItemPage {
+    total: Int!
+    items: [Item!]!
+  }
+
+  type BarterItem {
+    id: String
+    name: String
+    shortName: String
+    imageLink: String
+    fallbackIconLink: String
+    count: Float
+  }
+
+  type Barter {
+    id: String!
+    taskUnlock: String
+    minTraderLevel: Int
+    restockAmount: Int
+    buyLimit: Int
+    offeredItem: BarterItem!
+    requiredItems: [BarterItem!]!
+  }
+
+  type TraderLevel {
+    level: Int
+    requiredPlayerLevel: Int
+    requiredReputation: Int
+    payRate: Float
+    insuranceRate: Float
+  }
+
+  type Trader {
+    id: String!
+    gameId: String
+    name: String!
+    imageLink: String
+    currency: String
+    resetTime: String
+    levels: [TraderLevel!]!
+    barters: [Barter!]!
+  }
+
+  type HideoutItemRequirement {
+    item: BarterItem
+    count: Float
+    foundInRaid: Boolean
+  }
+
+  type HideoutStationRequirement {
+    station: String
+    level: Int
+  }
+
+  type HideoutTraderRequirement {
+    trader: String
+    value: Int
+  }
+
+  type HideoutSkillRequirement {
+    name: String
+    level: Int
+  }
+
+  type HideoutLevel {
+    level: Int
+    constructionTime: Int
+    itemRequirements: [HideoutItemRequirement!]!
+    stationLevelRequirements: [HideoutStationRequirement!]!
+    traderRequirements: [HideoutTraderRequirement!]!
+    skillRequirements: [HideoutSkillRequirement!]!
+  }
+
+  type HideoutCraft {
+    id: String!
+    duration: Int
+    level: Int
+    productItem: BarterItem!
+    requiredItems: [BarterItem!]!
+  }
+
+  type HideoutStation {
+    id: String!
+    gameId: String
+    name: String!
+    imageLink: String
+    levels: [HideoutLevel!]!
+    crafts: [HideoutCraft!]!
   }
 
   type Query {
@@ -121,6 +496,36 @@ const typeDefs = `#graphql
 
     """Get all maps"""
     maps: [Map!]!
+
+    """Get full map data (objectives, extracts, zones, interactables, lights) for a map by name"""
+    mapData(name: String!): MapData
+
+    """Get all quests, optionally filtered by map or trader"""
+    quests(map: String, trader: String): [Quest!]!
+
+    """Get a single quest by its slug id (e.g. \"shooting-cans\")"""
+    quest(id: String!): Quest
+
+    """Get a single quest by its game object id"""
+    questByGameId(gameId: String!): Quest
+
+    """Get all items, paginated and optionally searched by name/shortName/id"""
+    items(search: String, limit: Int = 200, offset: Int = 0): ItemPage!
+
+    """Get a single item by its slug id"""
+    item(id: String!): Item
+
+    """Get all traders"""
+    traders: [Trader!]!
+
+    """Get a single trader by its slug id (e.g. \"prapor\")"""
+    trader(id: String!): Trader
+
+    """Get all hideout stations"""
+    hideout: [HideoutStation!]!
+
+    """Get a single hideout station by its slug id (e.g. \"workbench\")"""
+    hideoutStation(id: String!): HideoutStation
   }
 `;
 
@@ -148,6 +553,53 @@ const resolvers = {
     maps: async () => {
       const data = await loadMaps();
       return data.maps || [];
+    },
+    mapData: async (_, { name }) => {
+      return await loadMapData(name);
+    },
+    quests: async (_, { map, trader }) => {
+      const quests = await loadQuests();
+      return quests.filter(
+        (q) => (!map || q.map === map) && (!trader || q.trader === trader),
+      );
+    },
+    quest: async (_, { id }) => {
+      const quests = await loadQuests();
+      return quests.find((q) => q.id === id) || null;
+    },
+    questByGameId: async (_, { gameId }) => {
+      const quests = await loadQuests();
+      return quests.find((q) => q.gameId === gameId) || null;
+    },
+    items: async (_, { search, limit, offset }) => {
+      const items = await loadItems();
+      const q = String(search || '').toLowerCase().trim();
+      const filtered = q
+        ? items.filter(
+            (i) =>
+              (i.name || '').toLowerCase().includes(q) ||
+              (i.shortName || '').toLowerCase().includes(q) ||
+              (i.id || '').toLowerCase().includes(q),
+          )
+        : items;
+      return {
+        total: filtered.length,
+        items: filtered.slice(offset || 0, (offset || 0) + limit),
+      };
+    },
+    item: async (_, { id }) => {
+      const items = await loadItems();
+      return items.find((i) => i.id === id) || null;
+    },
+    traders: async () => await loadTraders(),
+    trader: async (_, { id }) => {
+      const traders = await loadTraders();
+      return traders.find((t) => t.id === id) || null;
+    },
+    hideout: async () => await loadHideout(),
+    hideoutStation: async (_, { id }) => {
+      const stations = await loadHideout();
+      return stations.find((s) => s.id === id) || null;
     },
   },
 };
