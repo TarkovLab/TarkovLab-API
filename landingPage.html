@@ -1169,12 +1169,8 @@
           </div>
 
           <div class="explorer-controls">
-            <select id="explorer-operation" onchange="onExplorerOperationChange()">
-              <option value="achievements">achievements — All Achievements</option>
-              <option value="achievement">achievement(id) — Single Achievement</option>
-              <option value="achievementsByRarity">achievementsByRarity — By Rarity</option>
-            </select>
-            <input id="explorer-id-input" type="text" value="achievements-traveler" placeholder="Achievement ID" class="d-none">
+            <select id="explorer-operation" onchange="onExplorerOperationChange()"></select>
+            <input id="explorer-id-input" type="text" placeholder="ID value" class="d-none">
           </div>
 
           <div id="explorer-tree" class="explorer-tree"></div>
@@ -1193,12 +1189,7 @@
             <span class="panel-header-desc">Input Query</span>
           </div>
 
-          <div class="presets-bar">
-            <span class="presets-label">Presets:</span>
-            <button class="btn-tarkov" onclick="loadQueryPreset('allAchievements')">All Achievements</button>
-            <button class="btn-tarkov" onclick="loadQueryPreset('singleAchievement')">Single Achievement</button>
-            <button class="btn-tarkov" onclick="loadQueryPreset('achievementsByRarity')">By Rarity</button>
-          </div>
+          <div id="presets-bar" class="presets-bar"></div>
 
           <div class="editor-container">
             <textarea id="graphql-editor"></textarea>
@@ -1251,14 +1242,7 @@
             <span class="panel-title">Types</span>
             <span class="panel-header-desc">Schema Objects</span>
           </div>
-          <div class="schema-nav-list">
-            <div class="schema-nav-item active" onclick="showSchemaType('Query')">Query <span
-                class="schema-nav-badge">Query</span></div>
-            <div class="schema-nav-item" onclick="showSchemaType('Achievement')">Achievement <span
-                class="schema-nav-badge">Type</span></div>
-            <div class="schema-nav-item" onclick="showSchemaType('AchievementsMeta')">AchievementsMeta <span
-                class="schema-nav-badge">Type</span></div>
-          </div>
+          <div id="schema-nav-list" class="schema-nav-list"></div>
         </div>
 
         <!-- Main Details -->
@@ -1294,6 +1278,7 @@
       <a href="https://status.tarkovlab.org/status/tarkovlab" target="_blank" rel="noopener">
         STATUS
       </a>
+      <div>API: <span id="api-status">CHECKING</span></div>
       <a href="https://github.com/TarkovLab/TarkovLab-API" target="_blank" rel="noopener" aria-label="GitHub">
         <svg class="footer-icon" viewBox="0 0 16 16" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
           <path
