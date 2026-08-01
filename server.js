@@ -95,13 +95,16 @@ async function withItemDimensions(item) {
   if (!full) return item;
   return {
     ...item,
+    gameId: item.gameId || full.gameId || null,
     name: item.name || full.name || null,
     shortName: item.shortName || full.shortName || null,
+    backgroundColor: item.backgroundColor || full.backgroundColor || null,
     width: item.width != null ? item.width : full.width,
     height: item.height != null ? item.height : full.height,
     imageLink: item.imageLink || full.imageLink || null,
     fallbackIconLink: item.fallbackIconLink || full.fallbackIconLink || null,
     gridImageLink: item.gridImageLink || full.gridImageLink || null,
+    image512pxLink: item.image512pxLink || full.image512pxLink || null,
   };
 }
 
@@ -342,6 +345,7 @@ const typeDefs = `#graphql
     objectiveId: String
     objectiveType: String
     objectiveDescription: String
+    foundInRaid: Boolean
   }
 
   type QuestRewardItem {
@@ -352,6 +356,7 @@ const typeDefs = `#graphql
   type QuestTraderStanding {
     trader: String!
     standing: Float!
+    imageLink: String
   }
 
   type QuestRewardSet {
@@ -422,6 +427,7 @@ const typeDefs = `#graphql
     gameId: String
     name: String
     shortName: String
+    backgroundColor: String
     types: [String!]!
     weight: Float
     width: Int
@@ -445,11 +451,14 @@ const typeDefs = `#graphql
 
   type BarterItem {
     id: String
+    gameId: String
     name: String
     shortName: String
+    backgroundColor: String
     imageLink: String
     fallbackIconLink: String
     gridImageLink: String
+    image512pxLink: String
     width: Int
     height: Int
     count: Float
@@ -590,7 +599,14 @@ async function resolveQuestRewardSet(set) {
       count: r.count,
     })),
   );
-  return { items, traderStanding: set.traderStanding || [] };
+  const traders = await loadTraders();
+  const traderById = new Map(traders.map((t) => [t.id, t]));
+  const traderStanding = (set.traderStanding || []).map((s) => ({
+    trader: s.trader,
+    standing: s.standing,
+    imageLink: (traderById.get(s.trader) || {}).imageLink || null,
+  }));
+  return { items, traderStanding };
 }
 
 const resolvers = {
@@ -674,14 +690,20 @@ const resolvers = {
           const desc = String(entry.objectiveDescription || '');
           if (entry.objectiveType === 'sellItem') continue;
           if (/\bany\b/i.test(desc)) continue;
+          const fir = entry.foundInRaid != null 
+            ? !!entry.foundInRaid 
+            : (entry.objectiveType === 'findItem' || entry.objectiveType === 'handoverItem' || /found in raid|in raid/i.test(desc));
           result.push({
             item: {
               id: item.id,
+              gameId: item.gameId,
               name: item.name,
               shortName: item.shortName,
+              backgroundColor: item.backgroundColor,
               imageLink: item.imageLink,
               fallbackIconLink: item.fallbackIconLink,
               gridImageLink: item.gridImageLink,
+              image512pxLink: item.image512pxLink,
               width: item.width,
               height: item.height,
             },
@@ -689,6 +711,7 @@ const resolvers = {
             objectiveId: entry.objectiveId,
             objectiveType: entry.objectiveType,
             objectiveDescription: entry.objectiveDescription,
+            foundInRaid: fir,
           });
         }
       }
