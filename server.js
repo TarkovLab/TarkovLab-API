@@ -18,6 +18,7 @@ let cachedQuests = null;
 let cachedItems = null;
 let cachedTraders = null;
 let cachedHideout = null;
+let cachedItemsById = null;
 const cachedMapData = new Map(); // map name -> { data, ts }
 
 function parseAchievements(raw) {
@@ -78,11 +79,30 @@ async function loadItems() {
     const raw = await fetchJson(`${DATA_ORIGIN}/items.json`);
     const parsed = JSON.parse(raw);
     cachedItems = Array.isArray(parsed) ? parsed : parsed.items || [];
+    cachedItemsById = new Map(cachedItems.map((i) => [i.id, i]));
     return cachedItems;
   } catch {
     cachedItems = [];
+    cachedItemsById = new Map();
     return [];
   }
+}
+
+async function withItemDimensions(item) {
+  if (!item || !item.id) return item;
+  if (!cachedItemsById) await loadItems();
+  const full = cachedItemsById.get(item.id);
+  if (!full) return item;
+  return {
+    ...item,
+    name: item.name || full.name || null,
+    shortName: item.shortName || full.shortName || null,
+    width: item.width != null ? item.width : full.width,
+    height: item.height != null ? item.height : full.height,
+    imageLink: item.imageLink || full.imageLink || null,
+    fallbackIconLink: item.fallbackIconLink || full.fallbackIconLink || null,
+    gridImageLink: item.gridImageLink || full.gridImageLink || null,
+  };
 }
 
 async function loadTraders() {
@@ -152,6 +172,7 @@ async function refreshData() {
     const raw = await fetchJson(`${DATA_ORIGIN}/items.json`);
     const parsed = JSON.parse(raw);
     cachedItems = Array.isArray(parsed) ? parsed : parsed.items || [];
+    cachedItemsById = new Map(cachedItems.map((i) => [i.id, i]));
   } catch (err) {
     console.error(`[${new Date().toISOString()}] Failed to refresh items:`, err.message);
   }
@@ -323,6 +344,21 @@ const typeDefs = `#graphql
     objectiveDescription: String
   }
 
+  type QuestRewardItem {
+    item: BarterItem!
+    count: Float!
+  }
+
+  type QuestTraderStanding {
+    trader: String!
+    standing: Float!
+  }
+
+  type QuestRewardSet {
+    items: [QuestRewardItem!]!
+    traderStanding: [QuestTraderStanding!]!
+  }
+
   type Quest {
     id: String!
     gameId: String
@@ -339,6 +375,8 @@ const typeDefs = `#graphql
     imageLink: String
     objectives: [QuestObjective!]!
     neededItems: [QuestNeededItem!]!
+    startRewards: QuestRewardSet!
+    finishRewards: QuestRewardSet!
   }
 
   type ItemOffer {
@@ -411,6 +449,9 @@ const typeDefs = `#graphql
     shortName: String
     imageLink: String
     fallbackIconLink: String
+    gridImageLink: String
+    width: Int
+    height: Int
     count: Float
   }
 
@@ -427,7 +468,7 @@ const typeDefs = `#graphql
   type TraderLevel {
     level: Int
     requiredPlayerLevel: Int
-    requiredReputation: Int
+    requiredReputation: Float
     payRate: Float
     insuranceRate: Float
   }
@@ -541,6 +582,17 @@ const typeDefs = `#graphql
 // ---------------------
 // Resolvers
 // ---------------------
+async function resolveQuestRewardSet(set) {
+  if (!set) return { items: [], traderStanding: [] };
+  const items = await Promise.all(
+    (set.items || []).map(async (r) => ({
+      item: await withItemDimensions(typeof r.item === 'string' ? { id: r.item } : r.item),
+      count: r.count,
+    })),
+  );
+  return { items, traderStanding: set.traderStanding || [] };
+}
+
 const resolvers = {
   Query: {
     achievements: async () => await loadAchievements(),
@@ -629,6 +681,9 @@ const resolvers = {
               shortName: item.shortName,
               imageLink: item.imageLink,
               fallbackIconLink: item.fallbackIconLink,
+              gridImageLink: item.gridImageLink,
+              width: item.width,
+              height: item.height,
             },
             count: entry.count,
             objectiveId: entry.objectiveId,
@@ -639,6 +694,27 @@ const resolvers = {
       }
       return result;
     },
+    startRewards: async (quest) => resolveQuestRewardSet(quest.startRewards),
+    finishRewards: async (quest) => resolveQuestRewardSet(quest.finishRewards),
+  },
+  Barter: {
+    offeredItem: (barter) => withItemDimensions(barter.offeredItem),
+    requiredItems: (barter) =>
+      Promise.all((barter.requiredItems || []).map(withItemDimensions)),
+  },
+  HideoutLevel: {
+    itemRequirements: (level) =>
+      Promise.all(
+        (level.itemRequirements || []).map(async (req) => ({
+          ...req,
+          item: await withItemDimensions(req.item),
+        })),
+      ),
+  },
+  HideoutCraft: {
+    productItem: (craft) => withItemDimensions(craft.productItem),
+    requiredItems: (craft) =>
+      Promise.all((craft.requiredItems || []).map(withItemDimensions)),
   },
 };
 
