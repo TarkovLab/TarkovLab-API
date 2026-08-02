@@ -717,14 +717,15 @@ const resolvers = {
     items: async (_, { search, limit, offset }) => {
       const items = await loadItems();
       const q = String(search || '').toLowerCase().trim();
+      const base = items.filter((i) => !i.baseItemId);
       const filtered = q
-        ? items.filter(
+        ? base.filter(
             (i) =>
               (i.name || '').toLowerCase().includes(q) ||
               (i.shortName || '').toLowerCase().includes(q) ||
               (i.id || '').toLowerCase().includes(q),
           )
-        : items;
+        : base;
       return {
         total: filtered.length,
         items: filtered.slice(offset || 0, (offset || 0) + limit),
