@@ -447,6 +447,14 @@ const typeDefs = `#graphql
     crafts: [NeededForCraft!]!
   }
 
+  type ItemVariant {
+    id: String!
+    name: String
+    shortName: String
+    isDefault: Boolean!
+    isBase: Boolean!
+  }
+
   type Item {
     id: String!
     gameId: String
@@ -464,6 +472,9 @@ const typeDefs = `#graphql
     fallbackIconLink: String
     gridImageLink: String
     image512pxLink: String
+    defaultPresetId: String
+    baseItemId: String
+    variants: [ItemVariant!]!
     sellToTrader: [ItemOffer!]!
     buyFromTrader: [ItemOffer!]!
     neededFor: ItemNeeds!
@@ -723,8 +734,7 @@ const resolvers = {
       const items = await loadItems();
       return items.find((i) => i.id === id) || null;
     },
-    traders: async () => await loadTraders(),
-    trader: async (_, { id }) => {
+    traders: async () => await loadTraders(),    trader: async (_, { id }) => {
       const traders = await loadTraders();
       return traders.find((t) => t.id === id) || null;
     },
@@ -732,6 +742,34 @@ const resolvers = {
     hideoutStation: async (_, { id }) => {
       const stations = await loadHideout();
       return stations.find((s) => s.id === id) || null;
+    },
+  },
+  Item: {
+    variants: async (item) => {
+      const items = await loadItems();
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const base = item.baseItemId ? byId.get(item.baseItemId) || item : item;
+      const presetIds = Array.isArray(base.variants) ? base.variants : [];
+      const list = [];
+      for (const pid of presetIds) {
+        const p = byId.get(pid);
+        if (!p) continue;
+        list.push({
+          id: p.id,
+          name: p.name || null,
+          shortName: p.shortName || null,
+          isDefault: p.id === base.defaultPresetId,
+          isBase: false,
+        });
+      }
+      list.push({
+        id: base.id,
+        name: base.name || null,
+        shortName: base.shortName || null,
+        isDefault: false,
+        isBase: true,
+      });
+      return list;
     },
   },
   Quest: {
