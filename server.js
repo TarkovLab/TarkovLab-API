@@ -362,6 +362,31 @@ const typeDefs = `#graphql
   type QuestRewardSet {
     items: [QuestRewardItem!]!
     traderStanding: [QuestTraderStanding!]!
+    craftUnlocks: [QuestCraftUnlock!]!
+    traderUnlocks: [QuestTraderUnlock!]!
+    skillLevelRewards: [QuestSkillLevelReward!]!
+  }
+
+  type QuestCraftUnlock {
+    station: String
+    level: Int!
+    item: Item!
+    count: Int!
+  }
+
+  type QuestTraderUnlock {
+    id: String
+    level: Int!
+    item: Item!
+    count: Int!
+    trader: String
+    traderName: String
+    traderImageLink: String
+  }
+
+  type QuestSkillLevelReward {
+    skill: String!
+    level: Int!
   }
 
   type Quest {
@@ -592,7 +617,7 @@ const typeDefs = `#graphql
 // Resolvers
 // ---------------------
 async function resolveQuestRewardSet(set) {
-  if (!set) return { items: [], traderStanding: [] };
+  if (!set) return { items: [], traderStanding: [], craftUnlocks: [], traderUnlocks: [], skillLevelRewards: [] };
   const items = await Promise.all(
     (set.items || []).map(async (r) => ({
       item: await withItemDimensions(typeof r.item === 'string' ? { id: r.item } : r.item),
@@ -601,12 +626,42 @@ async function resolveQuestRewardSet(set) {
   );
   const traders = await loadTraders();
   const traderById = new Map(traders.map((t) => [t.id, t]));
+  const stations = await loadHideout();
+  const stationsById = new Map(
+    (Array.isArray(stations) ? stations : stations.stations || []).map((s) => [s.id, s]),
+  );
   const traderStanding = (set.traderStanding || []).map((s) => ({
     trader: s.trader,
     standing: s.standing,
     imageLink: (traderById.get(s.trader) || {}).imageLink || null,
   }));
-  return { items, traderStanding };
+  const craftUnlocks = await Promise.all(
+    (set.craftUnlocks || []).map(async (c) => ({
+      station: c.station,
+      level: c.level,
+      item: await withItemDimensions(typeof c.item === 'string' ? { id: c.item } : c.item),
+      count: c.count,
+    })),
+  );
+  const traderUnlocks = await Promise.all(
+    (set.traderUnlocks || []).map(async (u) => {
+      const trader = traderById.get(u.trader) || {};
+      return {
+        id: u.id,
+        level: u.level,
+        item: await withItemDimensions(typeof u.item === 'string' ? { id: u.item } : u.item),
+        count: u.count,
+        trader: u.trader,
+        traderName: trader.name || null,
+        traderImageLink: trader.imageLink || null,
+      };
+    }),
+  );
+  const skillLevelRewards = (set.skillLevelRewards || []).map((s) => ({
+    skill: s.skill,
+    level: s.level,
+  }));
+  return { items, traderStanding, craftUnlocks, traderUnlocks, skillLevelRewards };
 }
 
 const resolvers = {
